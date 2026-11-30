@@ -27,12 +27,26 @@ jobs:
 
       - name: Build Debug APK
         run: |
-          chmod +x project_src/gradlew
-          ./project_src/gradlew -p project_src assembleDebug
+          PROJECT_DIR=$(dirname "$(find project_src -name "settings.gradle.kts" -o -name "settings.gradle" -o -name "build.gradle.kts" -o -name "build.gradle" | head -n 1)")
+          echo "Detected project directory: $PROJECT_DIR"
+          if [ -z "$PROJECT_DIR" ] || [ "$PROJECT_DIR" = "." ]; then
+            echo "ERROR: Android Gradle project files not found inside MXLikePlayer.zip!"
+            ls -la project_src
+            exit 1
+          fi
+          if [ -f "$PROJECT_DIR/gradlew" ]; then
+            chmod +x "$PROJECT_DIR/gradlew"
+            "$PROJECT_DIR/gradlew" -p "$PROJECT_DIR" assembleDebug
+          else
+            gradle -p "$PROJECT_DIR" assembleDebug
+          fi
+          mkdir -p built_apk
+          find "$PROJECT_DIR" -path "*/outputs/apk/debug/*.apk" -exec cp {} built_apk/ \;
+          ls -la built_apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: mx-video-player-apk
-          path: project_src/app/build/outputs/apk/debug/app-debug.apk
+          path: built_apk/*.apk
           
