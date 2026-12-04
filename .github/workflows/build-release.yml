@@ -1,45 +1,46 @@
-name: Build APK from Release ZIP
-
+# Copy this file into your repo as:  .github/workflows/release.yml
+# Run it from the Actions tab -> "Build Release" -> "Run workflow".
+name: Build Release
 on:
   workflow_dispatch:
-  release:
-    types: [published]
 
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Download Player-master.zip from Release V1.0
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - name: Unzip project
+        run: |
+          mkdir -p project_src
+          unzip -q -o MXLikePlayer.zip -d project_src
+      - name: Decode your own keystore (optional)
         env:
-          GH_TOKEN: ${{ github.token }}
+          KEYSTORE_B64: ${{ secrets.STARVERSE_KEYSTORE_B64 }}
         run: |
-          mkdir -p release_zip project_src
-          gh release download V1.0 --repo "${{ github.repository }}" --pattern "Player-master.zip" --dir release_zip
-          unzip -o release_zip/Player-master.zip -d project_src
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Build Debug APK
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "STARVERSE_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          fi
+      - name: Build release APK and AAB
+        env:
+          STARVERSE_KEYSTORE_PASSWORD: ${{ secrets.STARVERSE_KEYSTORE_PASSWORD }}
+          STARVERSE_KEY_ALIAS: ${{ secrets.STARVERSE_KEY_ALIAS }}
+          STARVERSE_KEY_PASSWORD: ${{ secrets.STARVERSE_KEY_PASSWORD }}
         run: |
-          PROJECT_DIR=$(dirname "$(find project_src -name "settings.gradle.kts" -o -name "settings.gradle" -o -name "build.gradle.kts" -o -name "build.gradle" | head -n 1)")
-          echo "Detected project directory: $PROJECT_DIR"
-          chmod +x "$PROJECT_DIR/gradlew"
-          "$PROJECT_DIR/gradlew" -p "$PROJECT_DIR" assembleDebug
-          mkdir -p built_apk
-          find "$PROJECT_DIR" -path "*/outputs/apk/debug/*.apk" -exec cp {} built_apk/ \;
-          ls -la built_apk
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+          PROJECT_DIR=$(dirname "$(find project_src -name settings.gradle.kts | head -n 1)")
+          cd "$PROJECT_DIR"
+          gradle assembleRelease bundleRelease --no-daemon
+      - uses: actions/upload-artifact@v4
         with:
-          name: mx-video-player-apk
-          path: built_apk/*.apk
-          
+          name: Starverse-Release
+          path: |
+            project_src/**/build/outputs/apk/release/*.apk
+            project_src/**/build/outputs/bundle/release/*.aab
+            
